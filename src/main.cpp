@@ -191,6 +191,22 @@ int main(int argc, char** argv)
 
         ImGui::Begin("Window");
 
+     if (ImGui::BeginMainMenuBar()) {
+      if (ImGui::BeginMenu("File")) {
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Tools")) {
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Help")) {
+        ImGui::EndMenu();
+      }
+      ImGui::EndMainMenuBar();
+    }
+
+
     if (ImGui::Begin("Memory", 0, ImGuiWindowFlags_NoCollapse))
     {
       int column_count = 16;
