@@ -1,13 +1,39 @@
 #include <array>
 #include <cstdint>
-#include <iostream>
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+#include <stdio.h>
+#include <string>
+#include <glad/gl.h>
+#include "include/cpu.hpp"
+#include "../include/shader.hpp"
+#include "../include/texture.hpp"
+#define GL_SILENCE_DEPRECATION
+#if defined(IMGUI_IMPL_OPENGL_ES2)
+#include <GLES2/gl2.h>
+#endif
+#include <GLFW/glfw3.h> // Will drag system OpenGL headers
+#if defined(_MSC_VER) && (_MSC_VER >= 1900) && !defined(IMGUI_DISABLE_WIN32_FUNCTIONS)
+#pragma comment(lib, "legacy_stdio_definitions")
+#endif
 
-using int8_t   = i8;
-using int16_t  = i16;
-using uint8_t  = u8;
-using uint16_t = u16;
+#ifdef __EMSCRIPTEN__
+#include "../libs/emscripten/emscripten_mainloop_stub.h"
+#endif
+
+using i8  = int8_t;
+using i16 = int16_t;
+using u8  = uint8_t;
+using u16 = uint16_t;
+
+#define ARRAY_SIZE(x) (sizeof(x) / sizeof(x[0]))
 
 constexpr u16 MAX_MEM = 0xFFFF;
+
+// TODO Remove these once we have a memory class
+u16 address = 0x00;
+u8 mem[MAX_MEM] = { 0 };
 
 #define todo(msg)                                                              \
   ({                                                                           \
@@ -40,4 +66,337 @@ static const std::array<u8, 256> bootrom{
 };
 // clang-format on
 
-int main(int argc, char *argv[]) { return 0; }
+
+static void glfw_error_callback(int error, const char* description)
+{
+    fprintf(stderr, "GLFW Error %d: %s\n", error, description);
+}
+
+int main(int argc, char** argv)
+{
+    glfwSetErrorCallback(glfw_error_callback);
+    if (!glfwInit())
+        return 1;
+
+    // Decide GL+GLSL versions
+#if defined(IMGUI_IMPL_OPENGL_ES2)
+    // GL ES 2.0 + GLSL 100 (WebGL 1.0)
+    const char* glsl_version = "#version 100";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+#elif defined(IMGUI_IMPL_OPENGL_ES3)
+    // GL ES 3.0 + GLSL 300 es (WebGL 2.0)
+    const char* glsl_version = "#version 300 es";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+#elif defined(__APPLE__)
+    // GL 3.2 + GLSL 150
+    const char* glsl_version = "#version 150";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);  // 3.2+ only
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);            // Required on Mac
+#else
+    // GL 3.0 + GLSL 130
+    const char* glsl_version = "#version 130";
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    //glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);  // 3.2+ only
+    //glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);            // 3.0+ only
+#endif
+
+    float main_scale = ImGui_ImplGlfw_GetContentScaleForMonitor(glfwGetPrimaryMonitor()); // Valid on GLFW 3.3+ only
+    GLFWwindow* window = glfwCreateWindow((int)(1280 * main_scale), (int)(800 * main_scale), "Debugger", nullptr, nullptr);
+    if (window == nullptr)
+        return 1;
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1); 
+
+    if (!gladLoadGL(glfwGetProcAddress)) return 1;
+
+    
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO(); (void)io;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      
+
+    ImGui::StyleColorsDark();
+
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.ScaleAllSizes(main_scale);        
+    style.FontScaleDpi = main_scale;        
+
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+#ifdef __EMSCRIPTEN__
+    ImGui_ImplGlfw_InstallEmscriptenCallbacks(window, "#canvas");
+#endif
+    ImGui_ImplOpenGL3_Init(glsl_version);
+
+    bool show_demo_window = true;
+    bool show_another_window = false;
+    ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
+
+#ifdef __EMSCRIPTEN__
+    io.IniFilename = nullptr;
+    EMSCRIPTEN_MAINLOOP_BEGIN
+#else
+    Shader* shader = new Shader("assets/shaders/vertex.glsl", "assets/shaders/fragment.glsl");
+    Texture* texture = new Texture("assets/images/test_img.jpg");
+
+    float vertices[] = {
+        // positions          // colors           // texture coords
+        0.5f,  0.5f, 0.0f,    1.0f, 0.0f, 0.0f,   1.0f, 1.0f,   // top right
+        0.5f, -0.5f, 0.0f,    0.0f, 1.0f, 0.0f,   1.0f, 0.0f,   // bottom right
+        -0.5f, -0.5f, 0.0f,   0.0f, 0.0f, 1.0f,   0.0f, 0.0f,   // bottom left
+        -0.5f,  0.5f, 0.0f,   1.0f, 1.0f, 0.0f,   0.0f, 1.0f    // top left 
+    };
+
+    unsigned int vao, vbo;
+
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(6 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+
+    glBindVertexArray(0);
+
+    std::string goto_offset;
+    CPU cpu;
+    while (!glfwWindowShouldClose(window))
+#endif
+    {
+        glfwPollEvents();
+        if (glfwGetWindowAttrib(window, GLFW_ICONIFIED) != 0)
+        {
+            ImGui_ImplGlfw_Sleep(10);
+            continue;
+        }
+
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+
+        ImGui::Begin("Window");
+
+     if (ImGui::BeginMainMenuBar()) {
+      if (ImGui::BeginMenu("File")) {
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Tools")) {
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Help")) {
+        ImGui::EndMenu();
+      }
+      ImGui::EndMainMenuBar();
+    }
+
+    if (ImGui::Begin("Sound", 0, ImGuiWindowFlags_NoCollapse)) {
+      ImGui::End();
+    }
+
+
+      if (ImGui::Begin("Cpu", 0, ImGuiWindowFlags_NoCollapse)) {
+	ImGui::Text("PC: $%04X", cpu.getPC());
+	ImGui::Text("SP: $%04X", cpu.getSP());
+
+      ImGui::Separator();
+
+      ImGui::Text("Flags");
+
+      bool flag_z = cpu.getFlagZ();
+      ImGui::Checkbox("Z", &flag_z);
+      ImGui::SameLine();
+
+      bool flag_n = cpu.getFlagN(); 
+      ImGui::Checkbox("N", &flag_n);
+      ImGui::SameLine();
+
+      bool flag_h = cpu.getFlagH();
+      ImGui::Checkbox("H", &flag_h);
+      ImGui::SameLine();
+
+      bool flag_c = cpu.getFlagC();
+      ImGui::Checkbox("C", &flag_c);
+
+      ImGui::Separator();
+
+      ImGui::Text("Registers");
+      ImGui::Text("A: $%02X", cpu.getA());
+      ImGui::Text("B: $%02X", cpu.getB());
+      ImGui::Text("C: $%02X", cpu.getC());
+      ImGui::Text("D: $%02X", cpu.getD());
+      ImGui::Text("E: $%02X", cpu.getE());
+      ImGui::Text("H: $%02X", cpu.getH());
+      ImGui::Text("L: $%02X", cpu.getL());
+      ImGui::Text("F: $%02X", cpu.getF());
+
+      ImGui::End();
+    }
+
+
+    if (ImGui::Begin("Memory", 0, ImGuiWindowFlags_NoCollapse))
+    {
+      int column_count = 16;
+
+      if (ImGui::BeginTable(
+              "Column_headers", 18,
+              ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_ScrollY,
+              ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 16)))
+      {
+
+        ImGui::TableSetupColumn("",
+                                ImGuiTableColumnFlags_WidthFixed |
+                                    ImGuiTableColumnFlags_NoHide |
+                                    ImGuiTableColumnFlags_NoReorder,
+                                40.0f);
+        for (int header_num = 0; header_num < column_count; header_num++)
+        {
+          char buffer[3];
+          snprintf(buffer, 3, "%02X", header_num);
+          ImGui::TableSetupColumn(buffer, ImGuiTableColumnFlags_WidthFixed);
+        }
+        ImGui::TableSetupScrollFreeze(0, 1);
+
+        ImGui::TableSetupColumn("ascii_header",
+                                ImGuiTableColumnFlags_WidthStretch |
+                                    ImGuiTableColumnFlags_NoHide |
+                                    ImGuiTableColumnFlags_NoReorder |
+                                    ImGuiTableColumnFlags_NoHeaderLabel |
+                                    ImGuiTableColumnFlags_NoHeaderWidth);
+
+        ImGui::TableHeadersRow();
+
+        ImGuiListClipper clipper;
+        clipper.Begin((ARRAY_SIZE(mem) + column_count - 1) / column_count,
+                      ImGui::GetTextLineHeight());
+
+        while (clipper.Step())
+        {
+          for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+          {
+            uint16_t row_numbers = row * column_count;
+
+            // enables autoscroll
+            if (goto_offset.size() != 0)
+            {
+              address = std::stoi(goto_offset, 0, 16);
+            }
+            if (io.WantTextInput)
+            {
+              ImGui::SetScrollY(address * ImGui::GetTextLineHeight());
+            }
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::Text("%04X:", row_numbers);
+
+            for (int col = 0; col < column_count; col++)
+            {
+              if (ImGui::TableSetColumnIndex(col + 1))
+              {
+                if (mem[row * column_count + col] == 0)
+                {
+                  ImGui::PushStyleColor(ImGuiCol_Text,
+                                        IM_COL32(128, 128, 128, 255));
+                  ImGui::Text("%02X", mem[row * column_count + col]);
+                  ImGui::PopStyleColor();
+                }
+                else
+                {
+                  ImGui::Text("%02X", mem[row * column_count + col]);
+                }
+              }
+
+              ImGui::TableSetColumnIndex(17);
+              ImGui::TextUnformatted("|");
+              ImGui::SameLine();
+              for (int col = 0; col < column_count; col++)
+              {
+                ImGui::Text("%c", mem[row * column_count + col] >= 32 &&
+                                          mem[row * column_count + col] <= 126
+                                      ? mem[row * column_count + col]
+                                      : '.');
+                ImGui::SameLine();
+              }
+              ImGui::TextUnformatted("|");
+
+              row_numbers++;
+            }
+          }
+        }
+        clipper.End();
+        ImGui::EndTable();
+      }
+
+      ImGui::Separator();
+
+      ImGui::BeginChild("memory_selector", ImVec2(0, 0));
+      ImGui::AlignTextToFramePadding();
+      ImGui::Button("Options");
+      ImGui::SameLine();
+      ImGui::Text("Range %04X..%04lX ", 0000, ARRAY_SIZE(mem));
+      ImGui::SameLine();
+      ImGui::PushItemWidth(40);
+      // ImGui::InputText("##goto", &goto_offset,
+      //                  ImGuiInputTextFlags_CharsHexadecimal |
+      //                      ImGuiInputTextFlags_CharsUppercase);
+      ImGui::PopItemWidth();
+      ImGui::EndChild();
+
+      ImGui::End();
+    }
+
+
+        ImVec2 size = ImVec2((float)texture->getWidth(), (float)texture->getHeight());
+        ImGui::Image(
+            (ImTextureID)(intptr_t)texture->getId(),
+            size,
+            ImVec2(0, 1),
+            ImVec2(1, 0)
+        );
+
+        ImGui::End();
+
+        ImGui::Render();
+        int display_w, display_h;
+        glfwGetFramebufferSize(window, &display_w, &display_h);
+        glViewport(0, 0, display_w, display_h);
+        glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w, clear_color.z * clear_color.w, clear_color.w);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        glfwSwapBuffers(window);
+    }
+#ifdef __EMSCRIPTEN__
+    EMSCRIPTEN_MAINLOOP_END;
+#endif
+    delete texture;
+    delete shader;
+
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+
+    return 0;
+}
