@@ -207,6 +207,10 @@ int main(int argc, char** argv)
       ImGui::EndMainMenuBar();
     }
 
+    if (ImGui::Begin("Sound", 0, ImGuiWindowFlags_NoCollapse)) {
+      ImGui::End();
+    }
+
 
       if (ImGui::Begin("Cpu", 0, ImGuiWindowFlags_NoCollapse)) {
 	ImGui::Text("PC: $%04X", cpu.getPC());
