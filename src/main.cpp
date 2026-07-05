@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string>
 #include <glad/gl.h>
-#include "include/cpu.hpp"
+#include "../include/cpu.hpp"
 #include "../include/shader.hpp"
 #include "../include/texture.hpp"
 #define GL_SILENCE_DEPRECATION
@@ -146,7 +146,7 @@ int main(int argc, char** argv)
     io.IniFilename = nullptr;
     EMSCRIPTEN_MAINLOOP_BEGIN
 #else
-    Shader* shader = new Shader("assets/shaders/vertex.glsl", "assets/shaders/fragment.glsl");
+    Shader* shader = new Shader("shaders/vertex.glsl", "shaders/fragment.glsl");
     Texture* texture = new Texture("assets/images/test_img.jpg");
 
     float vertices[] = {

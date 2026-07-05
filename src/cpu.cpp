@@ -1,4 +1,4 @@
-#include "./include/cpu.hpp"
+#include "../include/cpu.hpp"
 
 CPU::CPU() 
     : A(0), F(0), B(0), C(0), D(0), E(0), H(0), L(0), SP(0), PC(0), 
