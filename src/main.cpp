@@ -176,6 +176,7 @@ int main(int argc, char** argv)
 
     std::string goto_offset;
     CPU cpu;
+    float emulation_speed{0.0};
     while (!glfwWindowShouldClose(window))
 #endif
     {
@@ -210,6 +211,17 @@ int main(int argc, char** argv)
     if (ImGui::Begin("Sound", 0, ImGuiWindowFlags_NoCollapse)) {
       ImGui::End();
     }
+
+        if (ImGui::Begin("Emulator", 0, ImGuiWindowFlags_NoCollapse)) {
+      ImGui::AlignTextToFramePadding();
+      ImGui::Text("Speed: ");
+      ImGui::SameLine();
+      ImGui::SliderFloat("##", &emulation_speed, 0.1, 1.0);
+      ImGui::Text("Clock speed:  %d", 0);
+      ImGui::Text("total cycles: %ld", (size_t)0);
+      ImGui::End();
+    }
+
 
 
       if (ImGui::Begin("Cpu", 0, ImGuiWindowFlags_NoCollapse)) {
