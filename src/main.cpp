@@ -4,6 +4,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include <stdio.h>
+#include <string>
 #include <glad/gl.h>
 #include "../include/shader.hpp"
 #include "../include/texture.hpp"
@@ -25,7 +26,13 @@ using i16 = int16_t;
 using u8  = uint8_t;
 using u16 = uint16_t;
 
+#define ARRAY_SIZE(x) (sizeof(x) / sizeof(x[0]))
+
 constexpr u16 MAX_MEM = 0xFFFF;
+
+// TODO Remove these once we have a memory class
+u16 address = 0x00;
+u8 mem[MAX_MEM] = { 0 };
 
 #define todo(msg)                                                              \
   ({                                                                           \
@@ -166,6 +173,8 @@ int main(int argc, char** argv)
 
     glBindVertexArray(0);
 
+    std::string goto_offset;
+
     while (!glfwWindowShouldClose(window))
 #endif
     {
@@ -180,38 +189,120 @@ int main(int argc, char** argv)
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        {
-            static float f = 0.0f;
-            static int counter = 0;
-
-            ImGui::Begin("Hello, world!");                          
-
-            ImGui::Text("This is some useful text.");              
-            ImGui::Checkbox("Demo Window", &show_demo_window);    
-            ImGui::Checkbox("Another Window", &show_another_window);
-
-            ImGui::SliderFloat("float", &f, 0.0f, 1.0f);         
-            ImGui::ColorEdit3("clear color", (float*)&clear_color); 
-
-            if (ImGui::Button("Button"))                           
-                counter++;
-            ImGui::SameLine();
-            ImGui::Text("counter = %d", counter);
-
-            ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
-            ImGui::End();
-        }
-
-        if (show_another_window)
-        {
-            ImGui::Begin("Another Window", &show_another_window);   
-            ImGui::Text("Hello from another window!");
-            if (ImGui::Button("Close Me"))
-                show_another_window = false;
-            ImGui::End();
-        }
-
         ImGui::Begin("Window");
+
+    if (ImGui::Begin("Memory", 0, ImGuiWindowFlags_NoCollapse))
+    {
+      int column_count = 16;
+
+      if (ImGui::BeginTable(
+              "Column_headers", 18,
+              ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_ScrollY,
+              ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 16)))
+      {
+
+        ImGui::TableSetupColumn("",
+                                ImGuiTableColumnFlags_WidthFixed |
+                                    ImGuiTableColumnFlags_NoHide |
+                                    ImGuiTableColumnFlags_NoReorder,
+                                40.0f);
+        for (int header_num = 0; header_num < column_count; header_num++)
+        {
+          char buffer[3];
+          snprintf(buffer, 3, "%02X", header_num);
+          ImGui::TableSetupColumn(buffer, ImGuiTableColumnFlags_WidthFixed);
+        }
+        ImGui::TableSetupScrollFreeze(0, 1);
+
+        ImGui::TableSetupColumn("ascii_header",
+                                ImGuiTableColumnFlags_WidthStretch |
+                                    ImGuiTableColumnFlags_NoHide |
+                                    ImGuiTableColumnFlags_NoReorder |
+                                    ImGuiTableColumnFlags_NoHeaderLabel |
+                                    ImGuiTableColumnFlags_NoHeaderWidth);
+
+        ImGui::TableHeadersRow();
+
+        ImGuiListClipper clipper;
+        clipper.Begin((ARRAY_SIZE(mem) + column_count - 1) / column_count,
+                      ImGui::GetTextLineHeight());
+
+        while (clipper.Step())
+        {
+          for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+          {
+            uint16_t row_numbers = row * column_count;
+
+            // enables autoscroll
+            if (goto_offset.size() != 0)
+            {
+              address = std::stoi(goto_offset, 0, 16);
+            }
+            if (io.WantTextInput)
+            {
+              ImGui::SetScrollY(address * ImGui::GetTextLineHeight());
+            }
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::Text("%04X:", row_numbers);
+
+            for (int col = 0; col < column_count; col++)
+            {
+              if (ImGui::TableSetColumnIndex(col + 1))
+              {
+                if (mem[row * column_count + col] == 0)
+                {
+                  ImGui::PushStyleColor(ImGuiCol_Text,
+                                        IM_COL32(128, 128, 128, 255));
+                  ImGui::Text("%02X", mem[row * column_count + col]);
+                  ImGui::PopStyleColor();
+                }
+                else
+                {
+                  ImGui::Text("%02X", mem[row * column_count + col]);
+                }
+              }
+
+              ImGui::TableSetColumnIndex(17);
+              ImGui::TextUnformatted("|");
+              ImGui::SameLine();
+              for (int col = 0; col < column_count; col++)
+              {
+                ImGui::Text("%c", mem[row * column_count + col] >= 32 &&
+                                          mem[row * column_count + col] <= 126
+                                      ? mem[row * column_count + col]
+                                      : '.');
+                ImGui::SameLine();
+              }
+              ImGui::TextUnformatted("|");
+
+              row_numbers++;
+            }
+          }
+        }
+        clipper.End();
+        ImGui::EndTable();
+      }
+
+      ImGui::Separator();
+
+      ImGui::BeginChild("memory_selector", ImVec2(0, 0));
+      ImGui::AlignTextToFramePadding();
+      ImGui::Button("Options");
+      ImGui::SameLine();
+      ImGui::Text("Range %04X..%04lX ", 0000, ARRAY_SIZE(mem));
+      ImGui::SameLine();
+      ImGui::PushItemWidth(40);
+      // ImGui::InputText("##goto", &goto_offset,
+      //                  ImGuiInputTextFlags_CharsHexadecimal |
+      //                      ImGuiInputTextFlags_CharsUppercase);
+      ImGui::PopItemWidth();
+      ImGui::EndChild();
+
+      ImGui::End();
+    }
+
 
         ImVec2 size = ImVec2((float)texture->getWidth(), (float)texture->getHeight());
         ImGui::Image(
