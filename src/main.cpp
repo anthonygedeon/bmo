@@ -35,6 +35,8 @@ constexpr u16 MAX_MEM = 0xFFFF;
 u16 address = 0x00;
 u8 mem[MAX_MEM] = { 0 };
 
+std::string instruction_table[512] = {"nop"};
+
 #define todo(msg)                                                              \
   ({                                                                           \
     _Pragma("GCC diagnostic ignored \"-Wunused\"");                            \
@@ -176,6 +178,9 @@ int main(int argc, char** argv)
 
     std::string goto_offset;
     CPU cpu;
+
+    bool debug_run{false};
+    bool debug_step{false};
     float emulation_speed{0.0};
     while (!glfwWindowShouldClose(window))
 #endif
@@ -221,6 +226,84 @@ int main(int argc, char** argv)
       ImGui::Text("total cycles: %ld", (size_t)0);
       ImGui::End();
     }
+
+      if (ImGui::Begin("Dissassembly", 0,
+                     ImGuiWindowFlags_NoScrollbar |
+                         ImGuiWindowFlags_NoCollapse)) {
+
+      ImGui::BeginChild("##simulation",
+                        ImVec2(0.0, ImGui::GetFrameHeightWithSpacing()));
+      if (ImGui::Button("Reset")) {
+        cpu = CPU();
+        debug_run = false;
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Step")) {
+        debug_step = true;
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Pause")) {
+        debug_run = false;
+      }
+
+      ImGui::SameLine();
+      if (ImGui::Button("Run")) {
+        debug_run = !debug_run;
+      }
+
+      ImGui::EndChild();
+
+      ImGui::Separator();
+
+      int column_count = 1;
+      if (ImGui::BeginTable("instructions", 1,
+                            ImGuiTableFlags_NoHostExtendX |
+                                ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg,
+                            ImVec2(0.0f, 0.0f))) {
+
+        ImGui::TableSetupColumn("instruction_table",
+                                ImGuiTableColumnFlags_WidthFixed |
+                                    ImGuiTableColumnFlags_NoHide |
+                                    ImGuiTableColumnFlags_NoReorder,
+                                ImGui::GetWindowWidth());
+
+        ImGuiListClipper clipper;
+        clipper.Begin(ARRAY_SIZE(mem), ImGui::GetTextLineHeight());
+        while (clipper.Step()) {
+          for (int row = clipper.DisplayStart; row < clipper.DisplayEnd;
+               row++) {
+            uint16_t row_numbers = row * column_count;
+
+            ImGui::SetScrollY((cpu.getPC() * ImGui::GetTextLineHeight()) -
+                              (ImGui::GetTextLineHeight() * 30));
+
+            ImGui::TableNextRow();
+
+            ImGui::TableSetColumnIndex(0);
+            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(128, 128, 128, 255));
+            ImGui::Text("%04X", row);
+            ImGui::SameLine();
+            ImGui::PopStyleColor();
+            ImGui::Text("%s", instruction_table[mem[row]].c_str());
+
+            if (cpu.getPC() == row) {
+              ImU32 cell_bg_color =
+                  ImGui::GetColorU32(ImVec4(0.3f, 0.3f, 0.7f, 0.65f));
+              ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, cell_bg_color);
+            }
+          }
+        }
+        clipper.End();
+        ImGui::EndTable();
+      }
+
+      ImGui::End();
+    }
+
 
 
 
