@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string>
 #include <glad/gl.h>
+#include "include/cpu.hpp"
 #include "../include/shader.hpp"
 #include "../include/texture.hpp"
 #define GL_SILENCE_DEPRECATION
@@ -174,7 +175,7 @@ int main(int argc, char** argv)
     glBindVertexArray(0);
 
     std::string goto_offset;
-
+    CPU cpu;
     while (!glfwWindowShouldClose(window))
 #endif
     {
@@ -204,6 +205,45 @@ int main(int argc, char** argv)
         ImGui::EndMenu();
       }
       ImGui::EndMainMenuBar();
+    }
+
+
+      if (ImGui::Begin("Cpu", 0, ImGuiWindowFlags_NoCollapse)) {
+	ImGui::Text("PC: $%04X", cpu.getPC());
+	ImGui::Text("SP: $%04X", cpu.getSP());
+
+      ImGui::Separator();
+
+      ImGui::Text("Flags");
+
+      bool flag_z = cpu.getFlagZ();
+      ImGui::Checkbox("Z", &flag_z);
+      ImGui::SameLine();
+
+      bool flag_n = cpu.getFlagN(); 
+      ImGui::Checkbox("N", &flag_n);
+      ImGui::SameLine();
+
+      bool flag_h = cpu.getFlagH();
+      ImGui::Checkbox("H", &flag_h);
+      ImGui::SameLine();
+
+      bool flag_c = cpu.getFlagC();
+      ImGui::Checkbox("C", &flag_c);
+
+      ImGui::Separator();
+
+      ImGui::Text("Registers");
+      ImGui::Text("A: $%02X", cpu.getA());
+      ImGui::Text("B: $%02X", cpu.getB());
+      ImGui::Text("C: $%02X", cpu.getC());
+      ImGui::Text("D: $%02X", cpu.getD());
+      ImGui::Text("E: $%02X", cpu.getE());
+      ImGui::Text("H: $%02X", cpu.getH());
+      ImGui::Text("L: $%02X", cpu.getL());
+      ImGui::Text("F: $%02X", cpu.getF());
+
+      ImGui::End();
     }
 
 
